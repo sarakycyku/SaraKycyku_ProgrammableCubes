@@ -3,7 +3,7 @@
 
 Usage:  python pipeline.py JWST --seeds 100 --top 5 --workers 2 --prune-minutes 5
 Saves solutions/<problem>_pipeline_best.json ONLY if better than the file that is already there,
-and saves every officially scored pruned candidate under solutions/candidates/.
+and never touches any other solution file.
 """
 import argparse, json, os, time, statistics
 from multiprocessing import Pool
@@ -22,7 +22,11 @@ def init(problem, params):
 def run(seed):
     from fast_sa import anneal
     from endgame import Endgame
-    r = anneal(_ctx, seed, 50000000, P["t0"], P["t1"], P["p_mis"], P["p_zero"])
+    if P["algo"] == "tabu":
+        from fast_tabu import tabu
+        r = tabu(_ctx, seed, P["iters"], 16, P["tenure"])
+    else:
+        r = anneal(_ctx, seed, 50000000, P["t0"], P["t1"], P["p_mis"], P["p_zero"])
     moves = list(zip(r["cube"].tolist(), r["cmd"].tolist()))
     eg = Endgame(_ctx, moves, seed=seed)
     c = eg.repair()
@@ -44,12 +48,15 @@ def main():
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--prune-minutes", type=float, default=30, help="cap per solution; pruning normally converges earlier")
+    ap.add_argument("--algo", choices=["sa", "tabu"], default="sa", help="search algorithm (tabu usually gives more correct cubes)")
+    ap.add_argument("--iters", type=int, default=4000000, help="tabu iterations upper bound")
+    ap.add_argument("--tenure", type=int, default=100, help="tabu tenure; 10 prunes much better than 100")
     ap.add_argument("--t0", type=float, default=0.5)
     ap.add_argument("--t1", type=float, default=0.25)
     ap.add_argument("--p-mis", type=float, default=0.5)
     ap.add_argument("--p-zero", type=float, default=0.1)
     a = ap.parse_args()
-    params = dict(t0=a.t0, t1=a.t1, p_mis=a.p_mis, p_zero=a.p_zero)
+    params = dict(t0=a.t0, t1=a.t1, p_mis=a.p_mis, p_zero=a.p_zero, algo=a.algo, iters=a.iters, tenure=a.tenure)
     t = time.time()
     with Pool(a.workers, initializer=init, initargs=(a.problem, params)) as pool:
         res = pool.map(run, range(a.seed0, a.seed0 + a.seeds), chunksize=1)
