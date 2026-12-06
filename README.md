@@ -49,10 +49,15 @@ the search must first place as many cubes as possible and then remove every unne
 
 All values are verified with the official simulator (programmable_cubes_UDP.fitness). Exact C and L values are in results/comparison_final.csv.
 
-Scenario	Simulated Annealing (f)	Evolution Strategy (f)
-ISS	-0.969	-0.988
-JWST	-0.767	-0.944
-Enterprise	-0.870	-0.954
+| Scenario | Algorithm | f | Correct cubes C | Commands L |
+|---|---|---:|---:|---:|
+| ISS | Simulated Annealing | -0.96925 | 147 / 148 | 1 049 |
+| ISS | Evolution Strategy | **-0.98782** | 148 / 148 | 560 |
+| JWST | Simulated Annealing | -0.76683 | 540 / 643 | 5 704 |
+| JWST | Evolution Strategy | **-0.94381** | 623 / 643 | 3 400 |
+| Enterprise | Simulated Annealing | -0.86923 | 1 347 / 1 472 | 14 405 |
+| Enterprise | Evolution Strategy | **-0.95441** | 1 433 / 1 472 | 7 818 |
+
 
 ![Comparison of the two algorithms](results/compare_final.png)
 
