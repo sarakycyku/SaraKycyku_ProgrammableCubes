@@ -192,14 +192,6 @@ class Endgame:
         return best_c, accepted
 
 
-def complete(ctx, moves, max_nodes=2000000, seed=0, verbose=True, budget=None):
-    eg = Endgame(ctx, moves, max_nodes, seed)
-    if budget:
-        eg.budget = budget
-    c = eg.repair()
-    return eg.moves, c
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)

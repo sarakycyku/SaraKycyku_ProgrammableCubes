@@ -1,0 +1,7 @@
+problem,algorithm,n,V,M,k,time_complexity,space_complexity,best_f,best_C,best_L
+ISS,Simulated Annealing,148,1694,6000,3,"O(I + A*n + (L/200)*sum(n_t^3) + w*V) per seed, x S seeds",O(V + n + M),-0.96925,147,1049
+ISS,Evolution Strategy,148,1694,6000,3,"O(G * lam * B / W),  B = O(w*V + A*n)",O(W*V + lam*n + M),-0.98782,148,560
+JWST,Simulated Annealing,643,7344,30000,6,"O(I + A*n + (L/200)*sum(n_t^3) + w*V) per seed, x S seeds",O(V + n + M),-0.76683,540,5704
+JWST,Evolution Strategy,643,7344,30000,6,"O(G * lam * B / W),  B = O(w*V + A*n)",O(W*V + lam*n + M),-0.94381,623,3400
+Enterprise,Simulated Annealing,1472,22356,100000,10,"O(I + A*n + (L/200)*sum(n_t^3) + w*V) per seed, x S seeds",O(V + n + M),-0.86923,1347,14405
+Enterprise,Evolution Strategy,1472,22356,100000,10,"O(G * lam * B / W),  B = O(w*V + A*n)",O(W*V + lam*n + M),-0.95441,1433,7818

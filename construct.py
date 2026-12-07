@@ -100,59 +100,13 @@ def neighbours_occupied(grid, q, dx, dy, dz):
     return n
 
 
-@njit(cache=True)
-def seal_penalty(grid, tgt_type_grid, q, dx, dy, dz, thr):
-    """How many free target cells next to q would be left with no empty face neighbour if q gets filled."""
-    sx, sy, sz = grid.shape
-    x = q // (sy * sz)
-    y = (q // sz) % sy
-    z = q % sz
-    bad = 0
-    for d in range(6):
-        nx = x + dx[d]
-        ny = y + dy[d]
-        nz = z + dz[d]
-        if tgt_type_grid[nx, ny, nz] >= 0 and grid[nx, ny, nz] < 0:
-            empties = 0
-            for e in range(6):
-                ax = nx + dx[e]
-                ay = ny + dy[e]
-                az = nz + dz[e]
-                if (ax != x or ay != y or az != z) and grid[ax, ay, az] < 0:
-                    empties += 1
-            if empties <= thr:
-                bad += 1
-    return bad
-
-
-@njit(cache=True)
-def frozen_count(grid, pos, wrong, offs, occ_mask, emp_mask, opts, disp, cq, visit, stampbox, nbbuf, dx, dy, dz):
-    """Number of cubes in `wrong` that currently have no legal move."""
-    frozen = 0
-    for i in range(wrong.shape[0]):
-        c = wrong[i]
-        movable = False
-        if stays_connected(grid, pos, c, cq, visit, stampbox, nbbuf, dx, dy, dz):
-            for cmd in range(6):
-                ok, nx, ny, nz = peek_move(grid, pos, c, cmd, offs, occ_mask, emp_mask, opts, disp)
-                if ok:
-                    movable = True
-                    break
-        if not movable:
-            frozen += 1
-    return frozen
-
-
 class Constructor(Endgame):
-    def __init__(self, ctx, seed=0, walled=1.0, noise=0.5, sample=24, max_nodes=200000, frozenw=0.0, topk=5, sealw=0.0, prio=None):
+    def __init__(self, ctx, seed=0, walled=1.0, noise=0.5, sample=24, max_nodes=200000, prio=None):
         super().__init__(ctx, [], max_nodes=max_nodes, seed=seed)
         self.walled = walled
         self.noise = noise
         self.sample = sample
-        self.frozenw = frozenw
-        self.sealw = sealw
         self.prio = prio
-        self.topk = topk
         size = self.sim.grid.size
         self.depth = np.zeros(size, dtype=np.int64)
         self.goals = np.zeros(size, dtype=np.int64)
@@ -189,39 +143,14 @@ class Constructor(Endgame):
             for g in goals:
                 score = (self.depth[g] + self.walled * neighbours_occupied(self.sim.grid, int(g), DX, DY, DZ)
                          + self.noise * self.rng.random()
-                         + (0.0 if self.prio is None else self.prio[int(g)])
-                         + self.sealw * seal_penalty(self.sim.grid, self.ctx.tgt_type_grid, int(g), DX, DY, DZ, SEAL_THR))
+                         + (0.0 if self.prio is None else self.prio[int(g)]))
                 cands.append((score, int(c), int(g)))
         best = None
         if cands:
             cands.sort(key=lambda t: t[0])
-            if self.frozenw > 0:
-                sim = self.sim
-                occ_mask, emp_mask, opts, offs, disp = sim.tables
-                tried = set()
-                scored = []
-                for score, c, g in cands:
-                    if len(scored) >= self.topk:
-                        break
-                    if c in tried:
-                        continue
-                    tried.add(c)
-                    self.explore(c)
-                    cmds = self.path_to(g)
-                    snap = (sim.pos.copy(), sim.grid.copy())
-                    for m in cmds:
-                        sim.apply(c, m)
-                    rest = np.flatnonzero(~self.flags())
-                    fz = frozen_count(sim.grid, sim.pos, rest, offs, occ_mask, emp_mask, opts, disp,
-                                      sim.queue, sim.visit, sim.stampbox, sim.nbbuf, DX, DY, DZ)
-                    sim.pos[:] = snap[0]
-                    sim.grid[:] = snap[1]
-                    scored.append((score + self.frozenw * fz, c, cmds))
-                best = min(scored, key=lambda t: t[0])
-            else:
-                score, c, g = cands[0]
-                self.explore(c)
-                best = (score, c, self.path_to(g))
+            score, c, g = cands[0]
+            self.explore(c)
+            best = (score, c, self.path_to(g))
         if best is None:
             # fall back: try every wrong cube (the sample may have missed the movable ones)
             for c in np.flatnonzero(~self.flags()):
@@ -240,35 +169,6 @@ class Constructor(Endgame):
             self.moves.append((c, m))
         return True
 
-    def unfreeze_pass(self, radius=2, time_limit=120.0):
-        """Exhaustive targeted kicks: for every wrong cube, try every single legal helper move of every cube within
-        `radius`, repair, and keep the move only if the number of correct cubes increases."""
-        started = time.time()
-        gain = 0
-        for x in self.rng.permutation(np.flatnonzero(~self.flags())):
-            if time.time() - started > time_limit:
-                break
-            if self.flags()[x]:
-                continue
-            base = self.correct()
-            center = self.sim.pos[x]
-            near = np.flatnonzero(np.abs(self.sim.pos - center).max(axis=1) <= radius)
-            done = False
-            for h in self.rng.permutation(near):
-                if done or time.time() - started > time_limit:
-                    break
-                for cmd in range(6):
-                    snap = self.snapshot()
-                    if self.sim.apply(int(h), cmd) != 1:
-                        continue
-                    self.moves.append((int(h), cmd))
-                    if self.repair() > base and len(self.moves) <= self.budget:
-                        gain += self.correct() - base
-                        done = True
-                        break
-                    self.restore(snap)
-        return gain
-
     def build(self):
         while self.step():
             pass
@@ -276,26 +176,19 @@ class Constructor(Endgame):
 
 
 _ctx = None
-SEAL_THR = 0
 
 
-def init(problem, seal_thr=0):
-    global _ctx, SEAL_THR
+def init(problem):
+    global _ctx
     _ctx = Context(problem)
-    SEAL_THR = seal_thr
 
 
 def run(job):
-    seed, walled, noise, kicks, sample, frozenw, kick_seconds, sealw, unfreeze = job
-    eg = Constructor(_ctx, seed=seed, walled=walled, noise=noise, sample=sample, frozenw=frozenw, sealw=sealw)
+    seed, walled, noise, kicks, sample, kick_seconds = job
+    eg = Constructor(_ctx, seed=seed, walled=walled, noise=noise, sample=sample)
     c = eg.build()
     if kicks:
         eg.kick_and_repair(kicks, depth=2, radius=3, verbose=False, time_limit=kick_seconds)
-        c = eg.correct()
-    if unfreeze:
-        for _ in range(unfreeze):
-            if eg.unfreeze_pass(radius=2, time_limit=kick_seconds) == 0:
-                break
         c = eg.correct()
     return seed, c, eg.moves
 
@@ -315,23 +208,19 @@ def main():
     ap.add_argument("--walled", type=float, default=1.0)
     ap.add_argument("--noise", type=float, default=0.5)
     ap.add_argument("--sample", type=int, default=24, help="wrong cubes examined per placement")
-    ap.add_argument("--frozenw", type=float, default=0.0, help="penalty per wrong cube left without any legal move (0 = off)")
     ap.add_argument("--kick-seconds", type=float, default=120, help="time limit of the kick phase per seed")
     ap.add_argument("--top", type=int, default=4, help="prune the best N seeds")
     ap.add_argument("--prune-minutes", type=float, default=5)
     ap.add_argument("--kicks", type=int, default=0, help="kick-and-repair iterations after the greedy build")
-    ap.add_argument("--sealw", type=float, default=0.0, help="penalty for filling a cell that leaves a neighbouring free target cell with no empty face neighbour")
-    ap.add_argument("--seal-thr", type=int, default=0, help="a free target cell with at most this many empty neighbours counts as sealed")
-    ap.add_argument("--unfreeze", type=int, default=0, help="passes of exhaustive targeted helper moves after the kicks")
     a = ap.parse_args()
     t = time.time()
-    with Pool(a.workers, initializer=init, initargs=(a.problem, a.seal_thr)) as pool:
-        res = pool.map(run, [(s, a.walled, a.noise, a.kicks, a.sample, a.frozenw, a.kick_seconds, a.sealw, a.unfreeze) for s in range(a.seed0, a.seed0 + a.seeds)], chunksize=1)
+    with Pool(a.workers, initializer=init, initargs=(a.problem,)) as pool:
+        res = pool.map(run, [(s, a.walled, a.noise, a.kicks, a.sample, a.kick_seconds) for s in range(a.seed0, a.seed0 + a.seeds)], chunksize=1)
     cs = [r[1] for r in res]
     ctx = Context(a.problem)
     res.sort(key=lambda r: (-r[1], len(r[2])))
     print(f"{a.problem}: {a.seeds} seeds, {time.time() - t:.0f}s | C mean {np.mean(cs):.1f} max {max(cs)}", flush=True)
-    with Pool(a.workers, initializer=init, initargs=(a.problem, a.seal_thr)) as pool:
+    with Pool(a.workers, initializer=init, initargs=(a.problem,)) as pool:
         pruned = pool.map(prune_job, [(r[0], r[2], a.prune_minutes) for r in res[:a.top]], chunksize=1)
     best = None
     for seed, moves in pruned:

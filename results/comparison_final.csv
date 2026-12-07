@@ -1,0 +1,7 @@
+problem,algorithm,f,C,n,L,file
+ISS,Simulated Annealing,-0.9692457378012934,147,148,1049,solutions/iss_unfreeze_candidate.json
+ISS,Evolution Strategy,-0.9878189300411523,148,148,560,solutions/iss_evolve_best.json
+JWST,Simulated Annealing,-0.7668320592592592,540,643,5704,solutions/jwst_unfreeze_candidate.json
+JWST,Evolution Strategy,-0.9438059259259259,623,643,3400,solutions/jwst_evolve_best.json
+Enterprise,Simulated Annealing,-0.8692251956181534,1347,1472,14405,solutions/enterprise_pipeline_best.json
+Enterprise,Evolution Strategy,-0.9544130516431923,1433,1472,7818,solutions/enterprise_evolve_best.json
